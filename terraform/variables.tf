@@ -56,9 +56,9 @@ variable "secrets_manager_arn" {
 }
 
 variable "github_repository" {
-  description = "GitHub repository (owner/name) allowed to push images via OIDC"
+  description = "GitHub repository allowed to push images via OIDC, in the immutable form owner@id/name@id (see github_oidc.tf)"
   type        = string
-  default     = "datariaengineers/editorials_playlist"
+  default     = "datariaengineers@215186564/editorials_playlist@1352624999"
 }
 
 variable "create_github_oidc_provider" {
@@ -70,7 +70,7 @@ variable "create_github_oidc_provider" {
 variable "github_oidc_provider_arn" {
   description = "ARN of an existing GitHub Actions OIDC provider, used when create_github_oidc_provider is false"
   type        = string
-  default     = ""
+  default     = "arn:aws:iam::685175429580:oidc-provider/token.actions.githubusercontent.com"
 }
 
 variable "secrets_manager_keys" {
