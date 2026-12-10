@@ -1,11 +1,17 @@
 -- Read-time views over social_golden_data.editorial_playlists_storico.
 -- Apply once after the first pipeline run has created the tables.
 
+-- The views cover only Spotify editorials (kind = 'editorial'): the curated playlists the
+-- scouting pipeline adds (kind = 'curated') are for Radar Talent, which reads the
+-- storico table directly.
+
 -- Tracks currently in a playlist: their stint is still open (end_date IS NULL).
 CREATE OR REPLACE VIEW social_golden_data.vw_editorial_current AS
 SELECT *
 FROM social_golden_data.editorial_playlists_storico
-WHERE end_date IS NULL;
+WHERE end_date IS NULL
+  AND playlist_id IN (SELECT playlist_id FROM social_golden_data.editorial_playlists
+                      WHERE kind = 'editorial');
 
 
 -- a) How many editorials a track is currently in, and which ones.
@@ -46,4 +52,6 @@ SELECT
     (COALESCE(end_date, CURRENT_DATE) - start_date) + 1    AS days_present,
     end_date IS NULL                                       AS still_in
 FROM social_golden_data.editorial_playlists_storico
+WHERE playlist_id IN (SELECT playlist_id FROM social_golden_data.editorial_playlists
+                      WHERE kind = 'editorial')
 GROUP BY track_id, playlist_id, start_date, end_date;

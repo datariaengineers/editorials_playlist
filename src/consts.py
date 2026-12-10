@@ -31,6 +31,15 @@ HTTP_HEADERS = {
 RUN_TIMEZONE = "Europe/Rome"
 
 REQUEST_TIMEOUT = 30
+
+# Playlist covers go to the same bucket as the song covers (ASP), under the
+# prefix that is already public-read (bucket policy PublicReadSongCovers).
+S3_BUCKET = "social-data-analytics"
+S3_PLAYLIST_COVER_PREFIX = "song_images/playlists/"
+
+# Playlist followers (not in the embed): read once a day per playlist, only when
+# SCRAPECREATORS_API_KEY is set (src/followers.py).
+SCRAPECREATORS_PLAYLIST_URL = "https://api.scrapecreators.com/v1/spotify/playlist"
 # Seconds to wait between playlist fetches — the endpoint is public and we only
 # hit it ~30 times per run, so this is politeness, not a hard rate limit.
 REQUEST_DELAY: float = 1.0
@@ -57,6 +66,21 @@ SKIPPED_METRIC = "editorials_playlists_skipped"
 # Postgres advisory-lock key held for a whole writing run, so two runs that
 # overlap (Friday and Saturday 00:05-00:55 fire every 5 minutes) never write at the same time.
 RUN_LOCK_KEY = 735_201_901
+
+
+# Playlists whose order means something: we keep each track's daily position
+# (editorial_playlists_posizioni). Top 50 is a chart; in the others the top slots
+# go to the bigger releases (checked 2026-12-10: position vs playcount). Left out
+# on purpose: the algotorial ones (Hit Italiane, Hit Rap Italiane, Club Rap,
+# Feel-Good Indie Rock: order differs per listener) and those where order is not
+# tied to the artist's size (Rock Italia, Fresh Finds Italia, RADAR Italia).
+POSITION_PLAYLISTS = frozenset({
+    "37i9dQZEVXbIQnj7RRhdSX",  # Top 50 - Italia
+    "37i9dQZF1DWVKDF4ycOESi",  # New Music Friday Italia
+    "37i9dQZF1DX1OQlaot30zi",  # Novita Rap Italiano
+    "37i9dQZF1DX6O5gXioqvYB",  # Novita Indie Italiano
+    "37i9dQZF1DX2c7QgpQBJFr",  # nuovo pop Italia
+})
 
 
 @dataclass(frozen=True)

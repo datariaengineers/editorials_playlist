@@ -59,8 +59,26 @@ class PlaylistUnavailable(RuntimeError):
     """
 
 
+def cover_url(entity: dict) -> str | None:
+    """The playlist cover: the largest `visualIdentity.image`, else `coverArt`.
+
+    Editorial covers change with the content (New Music Friday shows the week's
+    lead artist), so the run re-reads it every time it fetches the playlist.
+    """
+    images = (entity.get("visualIdentity") or {}).get("image") or []
+    if images:
+        return max(images, key=lambda i: i.get("maxWidth") or 0).get("url")
+    sources = (entity.get("coverArt") or {}).get("sources") or []
+    return sources[0].get("url") if sources else None
+
+
 def parse_tracklist(html: str) -> list[PlaylistTrack]:
     """Extract the ordered track list from an embed page's HTML."""
+    return parse_playlist(html)[0]
+
+
+def parse_playlist(html: str) -> tuple[list[PlaylistTrack], str | None]:
+    """(ordered track list, cover url) from an embed page's HTML."""
     m = _NEXT_DATA_RE.search(html)
     if not m:
         raise EmbedParseError("no __NEXT_DATA__ script tag found")
@@ -102,7 +120,7 @@ def parse_tracklist(html: str) -> list[PlaylistTrack]:
             len(raw_tracks),
             EMBED_TRACK_CAP,
         )
-    return tracks
+    return tracks, cover_url(entity)
 
 
 @retry_on_error(
@@ -111,12 +129,19 @@ def parse_tracklist(html: str) -> list[PlaylistTrack]:
     backoff=RETRY_BACKOFF,
     exceptions=(requests.RequestException, EmbedParseError, PlaylistUnavailable),
 )
-def fetch_playlist_tracklist(
+def fetch_playlist(
     playlist_id: str, session: requests.Session
-) -> list[PlaylistTrack]:
-    """GET the embed page for `playlist_id` and return its ordered track list."""
+) -> tuple[list[PlaylistTrack], str | None]:
+    """GET the embed page for `playlist_id`: (ordered track list, cover url)."""
     resp = session.get(
         EMBED_URL.format(id=playlist_id), timeout=REQUEST_TIMEOUT
     )
     resp.raise_for_status()
-    return parse_tracklist(resp.text)
+    return parse_playlist(resp.text)
+
+
+def fetch_playlist_tracklist(
+    playlist_id: str, session: requests.Session
+) -> list[PlaylistTrack]:
+    """GET the embed page for `playlist_id` and return its ordered track list."""
+    return fetch_playlist(playlist_id, session)[0]

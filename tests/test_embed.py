@@ -52,3 +52,26 @@ def test_parse_tracklist_raises_playlist_unavailable_on_embed_404():
     )
     with pytest.raises(PlaylistUnavailable):
         parse_tracklist(page)
+
+
+def test_cover_url_prefers_largest_visual_identity_image():
+    from src.embed import cover_url
+
+    entity = {
+        "coverArt": {"sources": [{"url": "cover"}]},
+        "visualIdentity": {"image": [
+            {"url": "s64", "maxWidth": 64}, {"url": "s640", "maxWidth": 640}, {"url": "s300", "maxWidth": 300},
+        ]},
+    }
+    assert cover_url(entity) == "s640"
+    assert cover_url({"coverArt": {"sources": [{"url": "cover"}]}}) == "cover"
+    assert cover_url({}) is None
+
+
+def test_needs_upload_only_when_the_cover_changes():
+    from src.covers import needs_upload
+
+    spotify = "https://image-cdn-ak.spotifycdn.com/image/ab67706f00000003abc"
+    assert needs_upload(spotify, None)
+    assert not needs_upload(spotify, "https://b.s3.eu-west-1.amazonaws.com/song_images/playlists/p_ab67706f00000003abc.jpeg")
+    assert needs_upload(spotify, "https://b.s3.eu-west-1.amazonaws.com/song_images/playlists/p_ab67706f00000003old.jpeg")
