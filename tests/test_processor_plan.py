@@ -1,8 +1,10 @@
 """Unit tests for the pure decision helpers in src/processor.py."""
 
-from src.consts import PARTIAL_RESPONSE_DROP
-from src.processor import diff_playlist, is_partial_response
+from datetime import date
 
+from src.consts import PARTIAL_RESPONSE_DROP, Editorial
+from src.embed import PlaylistTrack
+from src.processor import diff_playlist, is_partial_response, rows_for_new_stints
 
 # --- diff_playlist ---------------------------------------------------------- #
 
@@ -56,3 +58,44 @@ def test_merge_tracked_adds_scouting_playlists_once():
     out = merge_tracked(static, [("B", "dup"), ("C", "Scouting C")])
     assert [e.playlist_id for e in out] == ["A", "B", "C"]
     assert out[1].name == "Static B"  # the static name wins
+
+
+# --- rows_for_new_stints ---------------------------------------------------- #
+
+ED = Editorial("pl1", "Test playlist")
+TODAY = date(2026, 12, 10)
+
+
+def _keys(rows):
+    return [(r.track_id, r.artist_name) for r in rows]
+
+
+def test_rows_one_per_artist_only_for_new_tracks():
+    tracklist = [
+        PlaylistTrack(1, "t1", "Song 1", "A, B"),
+        PlaylistTrack(2, "t2", "Song 2", "C"),
+    ]
+    rows = rows_for_new_stints(ED, tracklist, {"t1"}, TODAY)
+    assert _keys(rows) == [("t1", "A"), ("t1", "B")]
+    assert all(r.start_date == TODAY and r.end_date is None for r in rows)
+
+
+def test_rows_repeated_artist_yields_one_row():
+    tracklist = [PlaylistTrack(1, "t1", "Stalemate", "Julia, Julia")]
+    rows = rows_for_new_stints(ED, tracklist, {"t1"}, TODAY)
+    assert _keys(rows) == [("t1", "Julia")]
+
+
+def test_rows_track_listed_twice_opens_one_stint():
+    tracklist = [
+        PlaylistTrack(1, "t1", "Song", "A"),
+        PlaylistTrack(7, "t1", "Song", "A"),
+    ]
+    rows = rows_for_new_stints(ED, tracklist, {"t1"}, TODAY)
+    assert _keys(rows) == [("t1", "A")]
+
+
+def test_rows_missing_artist_string_keeps_null_row():
+    tracklist = [PlaylistTrack(1, "t1", "Song", "")]
+    rows = rows_for_new_stints(ED, tracklist, {"t1"}, TODAY)
+    assert _keys(rows) == [("t1", None)]
