@@ -41,7 +41,7 @@ select * from social_golden_data.editorial_playlists;                           
 
 Config is prepared: two EventBridge schedules, both `state = "ENABLED"`
 (`terraform/editorials.tf`), in **Europe/Rome** time (DST-aware): **every hour on
-the hour**, plus **every 5 minutes on Friday from 00:05 to 00:55**.
+the hour**, plus **every 5 minutes on Friday and Saturday from 00:05 to 00:55**.
 CI (`deploy-ecr.yml`) builds the image on push to `main` again.
 
 Do these once, in order:

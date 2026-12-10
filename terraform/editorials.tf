@@ -3,12 +3,14 @@
 # All times are Italian local time (Europe/Rome, DST-aware): "00:00" is the
 # real Italian midnight all year, not 00:00 UTC.
 #
-# - hourly : every hour on the hour, every day (Friday 00:00 included);
-# - friday : Friday 00:05 to 00:55 every 5 minutes, to catch the New Music
-#            Friday refresh right after midnight. Only this first hour: more
-#            frequent runs would hammer Spotify's embed endpoint.
+# - hourly : every hour on the hour, every day (midnights included);
+# - friday : 00:05 to 00:55 every 5 minutes on Friday AND on Saturday, i.e.
+#            the hour after the Thursday->Friday midnight and the hour after
+#            the Friday->Saturday one, to see when the New Music Friday
+#            refresh lands. Only these two hours: more frequent runs would
+#            hammer Spotify's embed endpoint.
 #
-# The two never fire at the same minute (the Friday one starts at :05). A run
+# The two never fire at the same minute (the 5-minute one starts at :05). A run
 # lasts ~2 minutes; if one ever overlaps the next, the second exits at once
 # (Postgres advisory lock in src/processor.py).
 
@@ -21,8 +23,8 @@ locals {
     }
     friday = {
       name        = "friday-editorials-playlist-snapshot"
-      description = "Editorial-playlist snapshot every 5 minutes, Friday 00:05-00:55 (Europe/Rome)"
-      expression  = "cron(5/5 0 ? * FRI *)"
+      description = "Editorial-playlist snapshot every 5 minutes, Friday and Saturday 00:05-00:55 (Europe/Rome)"
+      expression  = "cron(5/5 0 ? * FRI,SAT *)"
     }
   }
 }
@@ -89,5 +91,5 @@ output "editorials_pipeline_schedule_arns" {
 
 output "editorials_pipeline_cadence" {
   description = "When the editorials schedules fire"
-  value       = "Hourly, plus every 5 minutes Friday 00:05-00:55 (${var.timezone})"
+  value       = "Hourly, plus every 5 minutes Friday and Saturday 00:05-00:55 (${var.timezone})"
 }
