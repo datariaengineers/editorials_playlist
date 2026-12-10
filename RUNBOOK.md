@@ -39,8 +39,9 @@ select * from social_golden_data.editorial_playlists;                           
 
 ## Option B — ECS scheduled task
 
-Config is prepared: the EventBridge schedule is `state = "ENABLED"`
-(`terraform/editorials.tf`) and fires **daily at 00:00 UTC = 02:00 Europe/Rome**.
+Config is prepared: two EventBridge schedules, both `state = "ENABLED"`
+(`terraform/editorials.tf`), in **Europe/Rome** time (DST-aware): **every hour on
+the hour**, plus **every 5 minutes on Friday from 00:05 to 00:55**.
 CI (`deploy-ecr.yml`) builds the image on push to `main` again.
 
 Do these once, in order:
@@ -79,8 +80,7 @@ Do these once, in order:
    ```
    Then watch `"$(terraform -chdir=terraform output -raw cloudwatch_log_group)"`.
 
-> If you `terraform apply` **after** 00:00 UTC tonight, the first scheduled run
-> is the following night — use the smoke test above to run it once immediately.
+> The first scheduled run is at the next full hour — use the smoke test above to run it once immediately.
 
 ---
 

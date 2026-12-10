@@ -7,13 +7,14 @@ editoriale — con `start_date` ed `end_date`, una riga per nome artista accredi
 Da qui si ricava in quanti editoriali è una traccia, da quando e per quanto.
 
 Stesso impianto infrastrutturale di `song_resolver_tracker`: Docker + ECS Fargate
-+ EventBridge (run giornaliero) + deploy via GitHub OIDC + Terraform.
++ EventBridge (run orari, più ogni 5 minuti nella prima ora del venerdì) + deploy via GitHub OIDC + Terraform.
 
 ---
 
 ## Step 1 — Cosa fa la pipeline
 
-Una volta al giorno (`uv run main.py`):
+A ogni run (`uv run main.py`; ogni ora, più ogni 5 minuti il
+venerdì dalle 00:05 alle 00:55, ora italiana):
 
 1. **Registro playlist.** Upsert di `EDITORIALS` (`src/consts.py`) nella tabella
    `social_golden_data.editorial_playlists` (`playlist_id`, `playlist_name`).
@@ -232,13 +233,16 @@ Due funzioni pure testate:
 
 ### Deploy
 `terraform/` è la copia adattata di song_resolver_tracker: ECR repo
-`editorials-playlist-app`, cluster/task ECS, ruoli IAM, **un** EventBridge
-schedule giornaliero che lancia `uv run main.py`, ruolo GitHub OIDC per il push
+`editorials-playlist-app`, cluster/task ECS, ruoli IAM, **due** EventBridge
+schedule (orario, più ogni 5 minuti venerdì 00:05–00:55, timezone `Europe/Rome`) che
+lanciano `uv run main.py`, ruolo GitHub OIDC per il push
 immagini. `secrets_manager_keys` inietta solo `DB_*` da Secrets Manager.
 `alarms.tf` → log-metric-filter sulla riga JSON `editorials_playlists_skipped` +
 `aws_cloudwatch_metric_alarm` su `> 0` (azione SNS opzionale via
-`alarm_sns_topic_arn`). Lo schedule nasce `DISABLED` (review): passare a
-`ENABLED` e ri-applicare per far partire i run.
+`alarm_sns_topic_arn`). Gli schedule sono `ENABLED`. Due run sovrapposti non scrivono mai insieme: il
+run tiene un advisory lock Postgres (`RUN_LOCK_KEY`) e quello che non lo ottiene
+esce subito. Le date restano al giorno: più run al giorno rendono giusta la
+data, non registrano l'ora.
 
 ---
 

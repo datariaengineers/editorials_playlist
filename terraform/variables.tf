@@ -11,9 +11,9 @@ variable "project_name" {
 }
 
 variable "timezone" {
-  description = "Timezone for cron schedules"
+  description = "Timezone for cron schedules (Italian local time, DST-aware; must match RUN_TIMEZONE in src/consts.py)"
   type        = string
-  default     = "UTC"
+  default     = "Europe/Rome"
 }
 
 variable "docker_image" {

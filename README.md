@@ -67,7 +67,7 @@ DDL for both tables: `sql/schema.sql` (also created at runtime with
 
 ## Deploy
 
-Docker image on ECS Fargate, run daily at 00:00 UTC by EventBridge Scheduler,
+Docker image on ECS Fargate, run hourly (plus every 5 minutes in the first hour of Friday, Europe/Rome time) by EventBridge Scheduler,
 image pushed to ECR by `.github/workflows/deploy-ecr.yml` on push to `main`.
 Infra in `terraform/` (mirror of `song_resolver_tracker`). Set
 `github_oidc_provider_arn` (the account already has the provider),

@@ -54,6 +54,10 @@ PARTIAL_RESPONSE_DROP = 20
 # (terraform/alarms.tf) turn it into an alert.
 SKIPPED_METRIC = "editorials_playlists_skipped"
 
+# Postgres advisory-lock key held for a whole writing run, so two runs that
+# overlap (Friday 00:05-00:55 fires every 5 minutes) never write at the same time.
+RUN_LOCK_KEY = 735_201_901
+
 
 @dataclass(frozen=True)
 class Editorial:
