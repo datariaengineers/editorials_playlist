@@ -133,6 +133,12 @@ resource "aws_iam_role_policy" "ecs_task_role_policy" {
           "logs:PutLogEvents"
         ]
         Resource = "${aws_cloudwatch_log_group.ecs_tasks.arn}:*"
+      },
+      {
+        # Playlist covers, next to the song covers (src/covers.py)
+        Effect   = "Allow"
+        Action   = ["s3:PutObject"]
+        Resource = "arn:aws:s3:::social-data-analytics/song_images/playlists/*"
       }
     ]
   })

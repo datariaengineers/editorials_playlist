@@ -71,8 +71,8 @@ tracce** per playlist — una più lunga viene troncata in silenzio (il codice
 logga un warning se la lista raggiunge il cap); (2) **non espone l'id
 dell'artista** né il nome dell'album per traccia; (3) **404 intermittenti** su
 playlist sanissime — il fetch fa retry con backoff anche su questo caso
-(`PlaylistUnavailable` è ritentabile). Nota: l'embed non dà una posizione; la
-pipeline non traccia più la posizione in classifica.
+(`PlaylistUnavailable` è ritentabile). Nota: l'embed non dà una posizione: è l'ordine
+della lista, salvato solo dove ha valore (sotto, "Posizioni").
 
 ---
 
@@ -230,10 +230,49 @@ Due funzioni pure testate:
 7. riga finale: `fetched N/32, opened X, closed Y, skipped Z [lista playlist]`;
 8. `--dry-run` logga il piano e non scrive.
 
+### Copertina e follower (`editorial_playlists`)
+- **`image_url`** — la copertina, presa dallo stesso embed già scaricato (la
+  `visualIdentity.image` più grande, altrimenti `coverArt`), caricata su S3 nel
+  bucket delle copertine dei brani (`social-data-analytics`, prefisso pubblico
+  `song_images/playlists/<playlist_id>_<id immagine Spotify>.jpeg`, `src/covers.py`)
+  e salvata come URL S3. Si ricarica solo quando Spotify cambia immagine (l'id
+  immagine non è più nell'URL salvato). Permesso: `s3:PutObject` su quel prefisso
+  (`terraform/ecs.tf`). Gli editoriali cambiano copertina col contenuto (New Music Friday
+  mette l'artista di punta della settimana, che è anche il brano in posizione 1).
+- **`followers`, `followers_date`** — da ScrapeCreators (`/v1/spotify/playlist`,
+  lo stesso endpoint dello scouting; l'embed non li dà), **una volta al giorno**
+  per playlist (il primo run del giorno), editoriali e curate. 1 credito a
+  chiamata, ~40 al giorno. Solo se c'è `SCRAPECREATORS_API_KEY`: senza, il passo
+  è saltato. Un errore qui non tocca lo storico e non conta nella metrica.
+- Per attivarli in produzione: applicare `sql/schema.sql` (colonne nuove), poi
+  **prima** aggiungere `SCRAPECREATORS_API_KEY` al secret
+  `editorials-playlist-secrets` e **dopo** aggiungerlo a `secrets_manager_keys`
+  (`terraform/variables.tf`) + `terraform apply`. Nell'ordine inverso il task
+  ECS non parte (chiave mancante nel secret).
+
+### Posizioni (`editorial_playlists_posizioni`)
+Una riga per (playlist, traccia, giorno) con la `position` (1-based, ordine
+dell'embed), **solo** per `POSITION_PLAYLISTS` (`src/consts.py`): Top 50 Italia,
+New Music Friday Italia, Novità Rap, Novità Indie, nuovo pop. I run orari
+riscrivono la riga del giorno: resta l'ultima posizione vista. Scelte
+confrontando posizione e playcount (2026-12-10): in queste i primi posti vanno
+alle uscite più grandi (NMF Italia: i primi 10 hanno in media 3,5× gli stream
+degli altri). Escluse le algotorial (Hit Italiane, Hit Rap Italiane, Club Rap,
+Feel-Good Indie Rock: ordine diverso per ascoltatore) e quelle dove l'ordine non
+dipende dalla grandezza dell'artista (Rock Italia, Fresh Finds Italia, RADAR
+Italia). Un errore qui non tocca lo storico.
+
+### Ricambio degli editoriali (misurato sullo storico, 2026-12-10)
+Top 50 Italia cambia ogni giorno. New Music Friday Italia, anima R&B e RADAR
+Italia cambiano solo nel giro del venerdì (data registrata: sabato). Le altre
+italiane hanno il grosso del ricambio venerdì/sabato più ritocchi a metà
+settimana (Novità Rap, Hot Hits, Alta Rotazione). Bastano quindi i run orari;
+la copertina segue lo stesso ritmo.
+
 ### `cli.py` / `main.py` / env
 `--dry-run`, `--log-level`. `main.py`: `load_dotenv()` → `logging.basicConfig` →
-`EditorialsTracker().run(dry_run=…)`. Env: solo `DB_HOST`, `DB_NAME`, `DB_USER`,
-`DB_PASSWORD`, `DB_PORT` (default 5432).
+`EditorialsTracker().run(dry_run=…)`. Env: `DB_HOST`, `DB_NAME`, `DB_USER`,
+`DB_PASSWORD`, `DB_PORT` (default 5432); opzionale `SCRAPECREATORS_API_KEY` (follower).
 
 ### Deploy
 `terraform/` è la copia adattata di song_resolver_tracker: ECR repo
@@ -253,7 +292,10 @@ data, non registrano l'ora.
 ## Step 4 — Cosa si può fare con questi dati
 
 `editorial_playlists_storico` è la **storia degli stint**. Le viste in
-`sql/views.sql` (tutte in lettura, senza toccare la pipeline):
+`sql/views.sql` (tutte in lettura, senza toccare la pipeline) contano **solo gli
+editoriali Spotify** (`editorial_playlists.kind = 'editorial'`): le playlist
+curate aggiunte dallo scouting (`kind = 'curated'`) servono solo a Radar Talent,
+che legge lo storico direttamente. Il sito legge solo le viste.
 
 ### `vw_editorial_current` — chi è dentro adesso
 Le righe con `end_date IS NULL`: la tracklist corrente (traccia + nome artista)

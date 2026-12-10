@@ -82,6 +82,7 @@ variable "secrets_manager_keys" {
     "DB_NAME",
     "DB_USER",
     "DB_PASSWORD",
+    "SCRAPECREATORS_API_KEY",
   ]
 }
 

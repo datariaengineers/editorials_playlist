@@ -32,6 +32,11 @@ class EditorialPlaylist(SQLModel, table=True):
     owner: str | None = Field(default=None)
     active: bool = Field(default=True)
     added_at: date = Field(default_factory=date.today)
+    # Cover from the embed, rewritten on every run (NMF changes it weekly).
+    image_url: str | None = Field(default=None)
+    # From ScrapeCreators, once a day (followers_date = day of the last reading).
+    followers: int | None = Field(default=None)
+    followers_date: date | None = Field(default=None)
 
 
 class EditorialPlaylistStorico(SQLModel, table=True):
@@ -61,3 +66,20 @@ class EditorialPlaylistStorico(SQLModel, table=True):
     artist_name: str | None = Field(default=None)  # one credited artist (embed subtitle, split)
     start_date: date = Field(index=True)
     end_date: date | None = Field(default=None, index=True)
+
+
+class EditorialPlaylistPosizione(SQLModel, table=True):
+    """A track's position in a playlist on a day, only for POSITION_PLAYLISTS.
+
+    Hourly runs overwrite the day's row: it holds the last position seen that day.
+    """
+
+    __tablename__ = "editorial_playlists_posizioni"
+    __table_args__ = {"schema": DB_SCHEMA}
+
+    playlist_id: str = Field(
+        primary_key=True, foreign_key=f"{DB_SCHEMA}.editorial_playlists.playlist_id"
+    )
+    track_id: str = Field(primary_key=True)
+    day: date = Field(primary_key=True)
+    position: int  # 1-based, as in the embed track list

@@ -99,3 +99,15 @@ def test_rows_missing_artist_string_keeps_null_row():
     tracklist = [PlaylistTrack(1, "t1", "Song", "")]
     rows = rows_for_new_stints(ED, tracklist, {"t1"}, TODAY)
     assert _keys(rows) == [("t1", None)]
+
+
+def test_position_rows_keeps_first_position_of_a_repeated_track():
+    from datetime import date
+
+    from src.embed import PlaylistTrack
+    from src.processor import position_rows
+
+    rows = position_rows(
+        "p", [PlaylistTrack(1, "a", "", ""), PlaylistTrack(2, "b", "", ""), PlaylistTrack(3, "a", "", "")], date(2026, 12, 10)
+    )
+    assert [(r["track_id"], r["position"]) for r in rows] == [("a", 1), ("b", 2)]

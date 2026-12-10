@@ -14,7 +14,10 @@ CREATE TABLE IF NOT EXISTS social_golden_data.editorial_playlists (
     source        text NOT NULL DEFAULT 'static',     -- static | scouting
     owner         text,
     active        boolean NOT NULL DEFAULT true,
-    added_at      date NOT NULL DEFAULT current_date
+    added_at      date NOT NULL DEFAULT current_date,
+    image_url     text,     -- cover from the embed, rewritten every run
+    followers     integer,  -- from ScrapeCreators, once a day
+    followers_date date     -- day of the last followers reading
 );
 -- Existing installs: add the columns (no-op when already there).
 ALTER TABLE social_golden_data.editorial_playlists
@@ -22,7 +25,10 @@ ALTER TABLE social_golden_data.editorial_playlists
     ADD COLUMN IF NOT EXISTS source   text NOT NULL DEFAULT 'static',
     ADD COLUMN IF NOT EXISTS owner    text,
     ADD COLUMN IF NOT EXISTS active   boolean NOT NULL DEFAULT true,
-    ADD COLUMN IF NOT EXISTS added_at date NOT NULL DEFAULT current_date;
+    ADD COLUMN IF NOT EXISTS added_at date NOT NULL DEFAULT current_date,
+    ADD COLUMN IF NOT EXISTS image_url text,
+    ADD COLUMN IF NOT EXISTS followers integer,
+    ADD COLUMN IF NOT EXISTS followers_date date;
 
 -- One row per stint of a track in a playlist, one row per credited artist name.
 -- start_date : first run that saw the track in the playlist (this stint).
@@ -53,3 +59,14 @@ CREATE INDEX IF NOT EXISTS ix_eps_playlist_track
     ON social_golden_data.editorial_playlists_storico (playlist_id, track_id);
 CREATE INDEX IF NOT EXISTS ix_eps_track_id
     ON social_golden_data.editorial_playlists_storico (track_id);
+
+-- Daily position of each track, only for the playlists where order matters
+-- (POSITION_PLAYLISTS in src/consts.py). Hourly runs overwrite the day's row.
+CREATE TABLE IF NOT EXISTS social_golden_data.editorial_playlists_posizioni (
+    playlist_id text NOT NULL
+                REFERENCES social_golden_data.editorial_playlists (playlist_id),
+    track_id    text NOT NULL,
+    day         date NOT NULL,
+    position    integer NOT NULL,  -- 1-based
+    PRIMARY KEY (playlist_id, track_id, day)
+);

@@ -20,6 +20,7 @@ Safety rails against bad embed responses:
 
 import json
 import logging
+import os
 import sys
 import time
 from collections import defaultdict
@@ -37,6 +38,7 @@ from src.consts import (
     EDITORIALS,
     HTTP_HEADERS,
     PARTIAL_RESPONSE_DROP,
+    POSITION_PLAYLISTS,
     REQUEST_DELAY,
     RUN_LOCK_KEY,
     RUN_TIMEZONE,
@@ -44,12 +46,18 @@ from src.consts import (
     Editorial,
 )
 from src.db import create_db_engine, db_config_from_env
-from src.embed import PlaylistTrack, PlaylistUnavailable, fetch_playlist_tracklist
-from src.models import EditorialPlaylist, EditorialPlaylistStorico
+from src.embed import PlaylistTrack, PlaylistUnavailable, fetch_playlist
+from src.covers import needs_upload, s3_client, upload_cover
+from src.followers import fetch_followers
+from src.models import EditorialPlaylist, EditorialPlaylistPosizione, EditorialPlaylistStorico
 
 logger = logging.getLogger(__name__)
 
-_OWNED_TABLES = [EditorialPlaylist.__table__, EditorialPlaylistStorico.__table__]
+_OWNED_TABLES = [
+    EditorialPlaylist.__table__,
+    EditorialPlaylistStorico.__table__,
+    EditorialPlaylistPosizione.__table__,
+]
 
 
 def merge_tracked(static, scouting_rows) -> list[Editorial]:
@@ -123,6 +131,17 @@ def rows_for_new_stints(
     return rows
 
 
+def position_rows(playlist_id: str, tracklist: list[PlaylistTrack], today: date) -> list[dict]:
+    """One row per track for the day; a track listed twice keeps its first position."""
+    rows: dict[str, dict] = {}
+    for pt in tracklist:
+        rows.setdefault(
+            pt.spotify_id,
+            {"playlist_id": playlist_id, "track_id": pt.spotify_id, "day": today, "position": pt.position},
+        )
+    return list(rows.values())
+
+
 class EditorialsTracker:
     """Maintain the stint history of every track in the tracked editorials."""
 
@@ -158,6 +177,112 @@ class EditorialsTracker:
         )
         db.execute(stmt)
         db.commit()
+
+    def _save_covers(self, db: Session, covers: dict[str, str]) -> None:
+        """Upload to S3 the covers that changed and save their url in the registry.
+
+        A failure only costs a warning: the cover is retried on the next run.
+        """
+        if not covers:
+            return
+        try:
+            saved = dict(
+                db.execute(
+                    select(EditorialPlaylist.playlist_id, EditorialPlaylist.image_url).where(
+                        EditorialPlaylist.playlist_id.in_(list(covers))
+                    )
+                ).all()
+            )
+        except SQLAlchemyError:
+            db.rollback()
+            logger.warning("could not read image_url (apply sql/schema.sql)")
+            return
+        todo = {pid: url for pid, url in covers.items() if needs_upload(url, saved.get(pid))}
+        if not todo:
+            return
+        s3 = s3_client()
+        uploaded = 0
+        for pid, url in todo.items():
+            try:
+                s3_url = upload_cover(s3, self.session, pid, url)
+                db.execute(
+                    update(EditorialPlaylist)
+                    .where(EditorialPlaylist.playlist_id == pid)
+                    .values(image_url=s3_url)
+                )
+                db.commit()
+                uploaded += 1
+            except Exception:
+                db.rollback()
+                logger.warning("cover of %s not saved", pid, exc_info=True)
+        logger.info("covers: %d/%d uploaded", uploaded, len(todo))
+
+    def _save_positions(self, fetched, today: date) -> None:
+        """Daily position for POSITION_PLAYLISTS; never touches the stint history."""
+        rows = [
+            r
+            for ed, tracklist in fetched
+            if ed.playlist_id in POSITION_PLAYLISTS
+            for r in position_rows(ed.playlist_id, tracklist, today)
+        ]
+        if not rows:
+            return
+        stmt = pg_insert(EditorialPlaylistPosizione.__table__).values(rows)
+        stmt = stmt.on_conflict_do_update(
+            index_elements=["playlist_id", "track_id", "day"],
+            set_={"position": stmt.excluded.position},
+        )
+        try:
+            with Session(self.engine) as db:
+                db.execute(stmt)
+                db.commit()
+        except SQLAlchemyError:
+            logger.exception("could not save the positions")
+
+    def _refresh_followers(self, tracked: list[Editorial], today: date) -> None:
+        """Followers via ScrapeCreators, once a day per playlist (the first run of the day).
+
+        Optional: without SCRAPECREATORS_API_KEY it does nothing. A failure never
+        touches the stint history and is not counted in the skipped metric.
+        """
+        key = os.environ.get("SCRAPECREATORS_API_KEY")
+        if not key:
+            return
+        try:
+            with Session(self.engine) as db:
+                done = set(
+                    db.execute(
+                        select(EditorialPlaylist.playlist_id).where(
+                            EditorialPlaylist.followers_date == today
+                        )
+                    ).scalars()
+                )
+        except SQLAlchemyError:
+            logger.warning("could not read followers_date (apply sql/schema.sql)")
+            return
+        todo = [ed for ed in tracked if ed.playlist_id not in done]
+        if not todo:
+            return
+        sc = requests.Session()
+        sc.headers["x-api-key"] = key
+        read = 0
+        with Session(self.engine) as db:
+            for ed in todo:
+                try:
+                    followers = fetch_followers(sc, ed.playlist_id)
+                except (requests.RequestException, ValueError):
+                    logger.warning("followers: %s (%s) not read", ed.name, ed.playlist_id)
+                    continue
+                if followers is None:
+                    continue
+                db.execute(
+                    update(EditorialPlaylist)
+                    .where(EditorialPlaylist.playlist_id == ed.playlist_id)
+                    .values(followers=followers, followers_date=today)
+                )
+                db.commit()
+                read += 1
+        logger.info("followers: %d/%d playlists read", read, len(todo))
 
     def _tracked(self) -> list[Editorial]:
         """EDITORIALS plus the active playlists the scouting pipeline added to the registry."""
@@ -238,9 +363,10 @@ class EditorialsTracker:
         tracked = self._tracked()
         fetched: list[tuple[Editorial, list[PlaylistTrack]]] = []
         fetch_failed: list[str] = []
+        covers: dict[str, str] = {}
         for ed in tracked:
             try:
-                tracklist = fetch_playlist_tracklist(ed.playlist_id, self.session)
+                tracklist, cover = fetch_playlist(ed.playlist_id, self.session)
             except PlaylistUnavailable:
                 logger.warning(
                     "editorial %s (%s) still 404s after retries - skipping",
@@ -259,12 +385,15 @@ class EditorialsTracker:
                     fetch_failed.append(ed.name)
                 else:
                     fetched.append((ed, tracklist))
+                    if cover:
+                        covers[ed.playlist_id] = cover
                     logger.info("%s: %d tracks", ed.name, len(tracklist))
             time.sleep(REQUEST_DELAY)
 
         with Session(self.engine) as db:
             if not dry_run:
                 self._upsert_registry(db)
+                self._save_covers(db, covers)
 
             open_by_playlist = self._open_stints(db)
 
@@ -358,3 +487,7 @@ class EditorialsTracker:
                 skipped_total,
                 f" [{', '.join(skipped_names)}]" if skipped_names else "",
             )
+
+        if not dry_run:
+            self._save_positions(fetched, today)
+            self._refresh_followers(tracked, today)

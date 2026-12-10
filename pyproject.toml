@@ -5,6 +5,7 @@ description = "Track which of our Spotify tracks appear in Italian editorial pla
 readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
+    "boto3>=1.44.22",
     "psycopg2-binary>=2.9.12",
     "python-dotenv>=1.2.2",
     "requests>=2.32",

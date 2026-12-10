@@ -45,7 +45,13 @@ Required env vars (loaded from `.env` via `load_dotenv()`): `DB_HOST`, `DB_NAME`
    - track with an open stint, **gone** from the playlist → `end_date = today`.
 4. Read-time views in `sql/views.sql`: who's currently in each editorial
    (`vw_editorial_current` = `end_date IS NULL`), per-track / per-artist-name
-   counts, and stint tenure.
+   counts, and stint tenure. Spotify editorials only (`kind = 'editorial'`): the
+   curated playlists added by scouting stay out of them.
+5. Registry extras on `editorial_playlists`: `image_url` (cover from the embed,
+   uploaded to S3 `social-data-analytics/song_images/playlists/` when it changes) and `followers` / `followers_date` (ScrapeCreators, once a day,
+   only with `SCRAPECREATORS_API_KEY`).
+6. `editorial_playlists_posizioni`: daily position of each track, only for the
+   playlists where order matters (`POSITION_PLAYLISTS` in `src/consts.py`).
 
 DDL for both tables: `sql/schema.sql` (also created at runtime with
 `checkfirst=True` when the role has DDL rights).
