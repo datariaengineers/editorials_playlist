@@ -48,6 +48,10 @@ Una volta al giorno (`uv run main.py`):
 - **Circuit breaker** — se più di metà degli editoriali vengono saltati in un
   run, il run abortisce con `exit(1)` (la task ECS risulta fallita) senza
   scrivere niente.
+- **Scrittura fallita** — se il commit di una playlist fallisce (es. vincolo
+  `ux_eps_open`), la sua transazione è annullata e la playlist conta come
+  saltata nella metrica sotto. Gli artisti ripetuti nella stringa embed
+  ("Julia, Julia") e le tracce elencate due volte generano una sola riga.
 - **Metrica** — ogni run stampa su stdout `{"metric":
   "editorials_playlists_skipped", "value": N}`; `terraform/alarms.tf` la
   trasforma in metrica CloudWatch con allarme su `> 0`.

@@ -19,7 +19,7 @@ resource "aws_cloudwatch_log_metric_filter" "playlists_skipped" {
 
 resource "aws_cloudwatch_metric_alarm" "playlists_skipped" {
   alarm_name          = "${var.project_name}-playlists-skipped"
-  alarm_description   = "A daily editorials run skipped one or more playlists (fetch failure or partial response). Check the CloudWatch logs and reconcile the affected playlists by hand."
+  alarm_description   = "A daily editorials run skipped one or more playlists (fetch failure, partial response or failed DB write). Check the CloudWatch logs and reconcile the affected playlists by hand."
   namespace           = "EditorialsPlaylist"
   metric_name         = "editorials_playlists_skipped"
   statistic           = "Maximum"
