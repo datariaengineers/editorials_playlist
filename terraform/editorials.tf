@@ -1,19 +1,47 @@
-# Daily editorials snapshot run.
-# Runs at 00:00 every night: one `uv run main.py` invocation.
+# Editorials snapshot runs: one `uv run main.py` invocation each.
+#
+# All times are Italian local time (Europe/Rome, DST-aware): "00:00" is the
+# real Italian midnight all year, not 00:00 UTC.
+#
+# - hourly : every hour on the hour, every day (Friday 00:00 included);
+# - friday : Friday 00:05 to 00:55 every 5 minutes, to catch the New Music
+#            Friday refresh right after midnight. Only this first hour: more
+#            frequent runs would hammer Spotify's embed endpoint.
+#
+# The two never fire at the same minute (the Friday one starts at :05). A run
+# lasts ~2 minutes; if one ever overlaps the next, the second exits at once
+# (Postgres advisory lock in src/processor.py).
 
 locals {
-  editorials_job_name        = "daily-editorials-playlist-snapshot"
-  editorials_job_description = "Daily editorial-playlist snapshot at 00:00"
-  editorials_schedule        = "cron(0 0 * * ? *)"
+  editorials_schedules = {
+    hourly = {
+      name        = "daily-editorials-playlist-snapshot"
+      description = "Editorial-playlist snapshot every hour (Europe/Rome)"
+      expression  = "cron(0 * * * ? *)"
+    }
+    friday = {
+      name        = "friday-editorials-playlist-snapshot"
+      description = "Editorial-playlist snapshot every 5 minutes, Friday 00:05-00:55 (Europe/Rome)"
+      expression  = "cron(5/5 0 ? * FRI *)"
+    }
+  }
 }
 
-resource "aws_scheduler_schedule" "daily_editorials_pipeline" {
-  name                         = local.editorials_job_name
-  description                  = local.editorials_job_description
+# The former single daily schedule is the "hourly" one now: keep it in place.
+moved {
+  from = aws_scheduler_schedule.daily_editorials_pipeline
+  to   = aws_scheduler_schedule.editorials_pipeline["hourly"]
+}
+
+resource "aws_scheduler_schedule" "editorials_pipeline" {
+  for_each = local.editorials_schedules
+
+  name                         = each.value.name
+  description                  = each.value.description
   group_name                   = aws_scheduler_schedule_group.ep_jobs.name
-  schedule_expression          = local.editorials_schedule
+  schedule_expression          = each.value.expression
   schedule_expression_timezone = var.timezone
-  # Live: fires daily at 00:00 UTC (02:00 Europe/Rome). Set to "DISABLED" to pause.
+  # Set to "DISABLED" to pause.
   state = "ENABLED"
 
   flexible_time_window {
@@ -45,19 +73,21 @@ resource "aws_scheduler_schedule" "daily_editorials_pipeline" {
       ]
     })
 
+    # Retries cover a failed RunTask call, not a failed run. Keep them inside
+    # the gap to the next run so a late retry never doubles up with it.
     retry_policy {
       maximum_retry_attempts       = 2
-      maximum_event_age_in_seconds = 3600
+      maximum_event_age_in_seconds = 240
     }
   }
 }
 
-output "daily_editorials_pipeline_schedule_arn" {
-  description = "ARN of the daily editorials schedule"
-  value       = aws_scheduler_schedule.daily_editorials_pipeline.arn
+output "editorials_pipeline_schedule_arns" {
+  description = "ARNs of the editorials schedules, by key"
+  value       = { for k, s in aws_scheduler_schedule.editorials_pipeline : k => s.arn }
 }
 
-output "daily_editorials_pipeline_next_execution" {
-  description = "Next execution time for the daily editorials schedule"
-  value       = "Daily at 00:00 ${var.timezone}"
+output "editorials_pipeline_cadence" {
+  description = "When the editorials schedules fire"
+  value       = "Hourly, plus every 5 minutes Friday 00:05-00:55 (${var.timezone})"
 }

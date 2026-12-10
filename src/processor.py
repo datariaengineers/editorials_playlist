@@ -27,7 +27,7 @@ from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
 import requests
-from sqlalchemy import select, update
+from sqlalchemy import select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import SQLAlchemyError
 from sqlmodel import Session, SQLModel
@@ -38,6 +38,7 @@ from src.consts import (
     HTTP_HEADERS,
     PARTIAL_RESPONSE_DROP,
     REQUEST_DELAY,
+    RUN_LOCK_KEY,
     RUN_TIMEZONE,
     SKIPPED_METRIC,
     Editorial,
@@ -200,7 +201,35 @@ class EditorialsTracker:
     # ------------------------------------------------------------------ #
     # run                                                               #
     # ------------------------------------------------------------------ #
-    def run(self, dry_run: bool = False) -> None:
+    def run(self, dry_run: bool = False) -> bool:
+        """Run once; False when another run holds the lock and this one did nothing.
+
+        A writing run holds a session-level Postgres advisory lock on its own
+        connection for its whole length: a run that starts while the previous
+        one is still going exits at once instead of writing the same rows.
+        """
+        if dry_run:
+            self._run(dry_run=True)
+            return True
+        with self.engine.connect() as lock_conn:
+            acquired = lock_conn.execute(
+                text("SELECT pg_try_advisory_lock(:key)"), {"key": RUN_LOCK_KEY}
+            ).scalar()
+            if not acquired:
+                logger.warning(
+                    "another run holds advisory lock %d - exiting without work",
+                    RUN_LOCK_KEY,
+                )
+                return False
+            try:
+                self._run(dry_run=False)
+            finally:
+                lock_conn.execute(
+                    text("SELECT pg_advisory_unlock(:key)"), {"key": RUN_LOCK_KEY}
+                )
+        return True
+
+    def _run(self, dry_run: bool) -> None:
         today = datetime.now(ZoneInfo(RUN_TIMEZONE)).date()
         if not dry_run:
             self._ensure_tables()
