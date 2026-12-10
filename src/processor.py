@@ -90,6 +90,38 @@ def _emit_metric(name: str, value: int) -> None:
     print(json.dumps({"metric": name, "value": value}), flush=True)
 
 
+def rows_for_new_stints(
+    editorial: Editorial,
+    tracklist: list[PlaylistTrack],
+    to_open: set[str],
+    today: date,
+) -> list[EditorialPlaylistStorico]:
+    """One row per (track, artist name) for the tracks starting a new stint.
+
+    A track with no parseable artist string still yields a single row (with
+    artist_name NULL) so the stint is recorded.
+    """
+    rows: list[EditorialPlaylistStorico] = []
+    seen: set[str] = set()  # a track listed twice must still open one stint
+    for pt in tracklist:
+        if pt.spotify_id not in to_open or pt.spotify_id in seen:
+            continue
+        seen.add(pt.spotify_id)
+        for name in split_artist_names(pt.artists) or [None]:
+            rows.append(
+                EditorialPlaylistStorico(
+                    playlist_id=editorial.playlist_id,
+                    playlist_name=editorial.name,
+                    track_name=pt.title or None,
+                    track_id=pt.spotify_id,
+                    artist_name=name,
+                    start_date=today,
+                    end_date=None,
+                )
+            )
+    return rows
+
+
 class EditorialsTracker:
     """Maintain the stint history of every track in the tracked editorials."""
 
@@ -223,7 +255,6 @@ class EditorialsTracker:
                     )
 
             skipped_total = len(fetch_failed) + len(partial)
-            _emit_metric(SKIPPED_METRIC, skipped_total)
 
             # 3. circuit breaker: too many playlists unusable -> abort, write nothing
             if skipped_total > len(tracked) // 2:
@@ -233,6 +264,7 @@ class EditorialsTracker:
                     skipped_total, len(tracked),
                     ", ".join(fetch_failed) or "-", ", ".join(partial) or "-",
                 )
+                _emit_metric(SKIPPED_METRIC, skipped_total)
                 if not dry_run:
                     sys.exit(1)
                 return
@@ -242,11 +274,12 @@ class EditorialsTracker:
                 ed.playlist_id for ed, _ in fetched if ed.name in partial
             }
             opened = closed = 0
+            write_failed: list[str] = []  # names of playlists whose write rolled back
             for ed, tracklist in fetched:
                 if ed.playlist_id in partial_ids:
                     continue
                 to_open, to_close, to_keep = plans[ed.playlist_id]
-                new_rows = self._rows_for_new_stints(ed, tracklist, to_open, today)
+                new_rows = rows_for_new_stints(ed, tracklist, to_open, today)
                 opened += len(to_open)
                 closed += len(to_close)
 
@@ -274,11 +307,21 @@ class EditorialsTracker:
                 except Exception:
                     db.rollback()
                     logger.exception("write failed for editorial %s", ed.playlist_id)
+                    write_failed.append(ed.name)
                     opened -= len(to_open)
                     closed -= len(to_close)
                     continue
 
-            skipped_names = fetch_failed + [f"{n} (partial)" for n in partial]
+            # Write failures count as skipped too: the playlist's history did
+            # not move this run, so the alarm must fire.
+            skipped_total += len(write_failed)
+            _emit_metric(SKIPPED_METRIC, skipped_total)
+
+            skipped_names = (
+                fetch_failed
+                + [f"{n} (partial)" for n in partial]
+                + [f"{n} (write failed)" for n in write_failed]
+            )
             logger.info(
                 "done: %s - fetched %d/%d playlists, opened %d, closed %d, "
                 "skipped %d%s",
@@ -286,36 +329,3 @@ class EditorialsTracker:
                 skipped_total,
                 f" [{', '.join(skipped_names)}]" if skipped_names else "",
             )
-
-    # ------------------------------------------------------------------ #
-    # helpers                                                           #
-    # ------------------------------------------------------------------ #
-    def _rows_for_new_stints(
-        self,
-        editorial: Editorial,
-        tracklist: list[PlaylistTrack],
-        to_open: set[str],
-        today: date,
-    ) -> list[EditorialPlaylistStorico]:
-        """One row per (track, artist name) for the tracks starting a new stint.
-
-        A track with no parseable artist string still yields a single row (with
-        artist_name NULL) so the stint is recorded.
-        """
-        rows: list[EditorialPlaylistStorico] = []
-        for pt in tracklist:
-            if pt.spotify_id not in to_open:
-                continue
-            for name in split_artist_names(pt.artists) or [None]:
-                rows.append(
-                    EditorialPlaylistStorico(
-                        playlist_id=editorial.playlist_id,
-                        playlist_name=editorial.name,
-                        track_name=pt.title or None,
-                        track_id=pt.spotify_id,
-                        artist_name=name,
-                        start_date=today,
-                        end_date=None,
-                    )
-                )
-        return rows

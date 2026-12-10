@@ -11,7 +11,12 @@ def split_artist_names(subtitle: str | None) -> list[str]:
     The embed joins credited artists with ", "; splitting on comma is right for
     the overwhelming majority (a name that itself contains a comma, e.g. "Tyler,
     The Creator", is the rare exception and would be split — accepted).
+
+    Repeated names are dropped, keeping the first occurrence: the embed can
+    credit the same name twice ("Julia, Julia"), and two identical names would
+    produce two identical open rows, which the `ux_eps_open` unique index rejects.
     """
     if not subtitle:
         return []
-    return [part.strip() for part in subtitle.split(",") if part.strip()]
+    names = (part.strip() for part in subtitle.split(","))
+    return list(dict.fromkeys(name for name in names if name))
