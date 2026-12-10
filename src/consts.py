@@ -55,7 +55,7 @@ PARTIAL_RESPONSE_DROP = 20
 SKIPPED_METRIC = "editorials_playlists_skipped"
 
 # Postgres advisory-lock key held for a whole writing run, so two runs that
-# overlap (Friday 00:05-00:55 fires every 5 minutes) never write at the same time.
+# overlap (Friday and Saturday 00:05-00:55 fire every 5 minutes) never write at the same time.
 RUN_LOCK_KEY = 735_201_901
 
 

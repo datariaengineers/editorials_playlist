@@ -7,14 +7,14 @@ editoriale — con `start_date` ed `end_date`, una riga per nome artista accredi
 Da qui si ricava in quanti editoriali è una traccia, da quando e per quanto.
 
 Stesso impianto infrastrutturale di `song_resolver_tracker`: Docker + ECS Fargate
-+ EventBridge (run orari, più ogni 5 minuti nella prima ora del venerdì) + deploy via GitHub OIDC + Terraform.
++ EventBridge (run orari, più ogni 5 minuti nella prima ora di venerdì e sabato) + deploy via GitHub OIDC + Terraform.
 
 ---
 
 ## Step 1 — Cosa fa la pipeline
 
-A ogni run (`uv run main.py`; ogni ora, più ogni 5 minuti il
-venerdì dalle 00:05 alle 00:55, ora italiana):
+A ogni run (`uv run main.py`; ogni ora, più ogni 5 minuti
+venerdì e sabato dalle 00:05 alle 00:55, ora italiana):
 
 1. **Registro playlist.** Upsert di `EDITORIALS` (`src/consts.py`) nella tabella
    `social_golden_data.editorial_playlists` (`playlist_id`, `playlist_name`).
@@ -238,7 +238,7 @@ Due funzioni pure testate:
 ### Deploy
 `terraform/` è la copia adattata di song_resolver_tracker: ECR repo
 `editorials-playlist-app`, cluster/task ECS, ruoli IAM, **due** EventBridge
-schedule (orario, più ogni 5 minuti venerdì 00:05–00:55, timezone `Europe/Rome`) che
+schedule (orario, più ogni 5 minuti venerdì e sabato 00:05–00:55, timezone `Europe/Rome`) che
 lanciano `uv run main.py`, ruolo GitHub OIDC per il push
 immagini. `secrets_manager_keys` inietta solo `DB_*` da Secrets Manager.
 `alarms.tf` → log-metric-filter sulla riga JSON `editorials_playlists_skipped` +
